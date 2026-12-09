@@ -126,6 +126,12 @@ dialog::backdrop{background:rgba(20,10,25,.55)}
 .opt.ok{background:var(--verde-soft);border-color:var(--verde)}
 .opt.bad{background:var(--chile-soft);border-color:var(--chile)}
 .opt[disabled]{cursor:default}
+.opt{position:relative}
+.opt.replay{padding-right:46px}
+.opt .spk-hint{position:absolute;right:12px;top:50%;transform:translateY(-50%);width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--rosa-soft);color:var(--rosa)}
+.opt .spk-hint svg{width:15px;height:15px}
+.opt.playing{box-shadow:0 0 0 3px var(--sol)}
+.replay-tip{font-size:.88rem;color:var(--muted);font-weight:700}
 .opt small{display:block;color:var(--muted);font-weight:600;margin-top:2px}
 .spell{display:flex;gap:8px;width:100%}
 .spell input{flex:1;min-width:0;font:inherit;font-size:1.1rem;padding:12px 14px;border-radius:12px;border:2px solid var(--line);background:var(--surface-2);color:var(--ink)}
@@ -204,6 +210,12 @@ dialog::backdrop{background:rgba(20,10,25,.55)}
 .bdg .seal{flex:none;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:var(--verde-soft);color:var(--verde);font-family:var(--f-display)}
 .bdg.locked{opacity:.5}
 .bdg.locked .seal{background:var(--surface-2);color:var(--muted)}
+.vnote{display:grid;gap:10px;font-size:.92rem;background:var(--sol-soft);border:1.5px solid var(--sol);border-radius:14px;padding:12px 14px;margin-bottom:16px}
+.vnote.ok{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;background:var(--verde-soft);border-color:var(--verde);padding:8px 8px 8px 14px}
+.vnote.warn{background:var(--chile-soft);border-color:var(--chile)}
+.vnote .btn{padding:7px 14px;font-size:.88rem}
+.vsteps summary{cursor:pointer;font-weight:800;color:var(--rosa)}
+.vsteps ol{margin:8px 0 0;padding-left:20px;display:grid;gap:4px}
 .note{font-size:.88rem;color:var(--muted);background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:999px;font-weight:800;z-index:50;box-shadow:0 10px 30px -10px rgba(0,0,0,.5)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -328,14 +340,41 @@ function markDay(){const t=today();if(S.streak.last===t)return;const y=new Date(
 const totalStars=()=>Object.values(S.stars).reduce((a,b)=>a+b,0);
 
 /* ---------------- speech ---------------- */
-let esVoice=null;const hasTTS='speechSynthesis' in window;
-function loadVoices(){if(!hasTTS)return;const vs=speechSynthesis.getVoices();
-  esVoice=vs.find(v=>/es[-_]MX/i.test(v.lang))||vs.find(v=>/es[-_](US|419)/i.test(v.lang))||vs.find(v=>/^es/i.test(v.lang))||null}
-if(hasTTS){loadVoices();speechSynthesis.onvoiceschanged=loadVoices}
+let esVoice=null,voicesChecked=false;const hasTTS='speechSynthesis' in window;
+function loadVoices(){if(!hasTTS)return;let vs=[];try{vs=speechSynthesis.getVoices()||[]}catch(e){}
+  esVoice=vs.find(v=>/es[-_]MX/i.test(v.lang))||vs.find(v=>/es[-_](US|419)/i.test(v.lang))||vs.find(v=>/^es/i.test(v.lang))||null;
+  if(vs.length)voicesChecked=true;renderVoiceNotes()}
+if(hasTTS){try{speechSynthesis.onvoiceschanged=loadVoices}catch(e){}
+  setTimeout(loadVoices,0);setTimeout(()=>{voicesChecked=true;loadVoices()},1800)}
+function deviceKind(){const ua=navigator.userAgent||'';
+  if(/iPhone|iPad|iPod/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1))return 'ios';
+  if(/Android/.test(ua))return 'android';if(/Macintosh|Mac OS X/.test(ua))return 'mac';if(/Windows/.test(ua))return 'windows';return 'other'}
+const VOICE_STEPS={
+ ios:{name:'iPhone／iPad',steps:['打開「設定」→「輔助使用」→「朗讀內容」','點「聲音」→「西班牙文」','選「西班牙文（墨西哥）」裡的任一個聲音並下載','下載完回到這裡，重新整理網頁']},
+ mac:{name:'Mac',steps:['打開「系統設定」→「輔助使用」→「朗讀內容」','點「系統聲音」旁的「i」或「管理聲音…」','勾選「西班牙文（墨西哥）」的聲音並下載','下載完把瀏覽器整個關掉再打開']},
+ windows:{name:'Windows',steps:['打開「設定」→「時間與語言」→「語音」','在「管理語音」按「新增語音」','搜尋並安裝「Español (México)」','安裝完把瀏覽器整個關掉再打開']},
+ android:{name:'Android',steps:['打開「設定」，搜尋「文字轉語音」','點語音引擎（通常是 Google）旁的齒輪','選「安裝語音資料」→「西班牙文（墨西哥）」並下載','下載完把瀏覽器整個關掉再打開']},
+ other:{name:'這台裝置',steps:['到系統設定裡找「文字轉語音」或「語音」','加裝「Español (México)」西班牙文（墨西哥）語音','裝好後把瀏覽器整個關掉再打開']}};
+function voiceNoteHTML(compact){
+  if(!hasTTS)return '<div class="vnote warn"><b>這個瀏覽器不能播放發音。</b>請改用 Safari、Chrome 或 Edge 開啟這個網頁。</div>';
+  if(!voicesChecked)return '';
+  const test=`<button class="btn ghost vtest" type="button">${IC.spk}試聽</button>`;
+  if(esVoice&&/es[-_]MX/i.test(esVoice.lang))return compact?'':`<div class="vnote ok"><span>發音語音：<b>${esc(esVoice.name)}</b>（墨西哥西班牙文）</span>${test}</div>`;
+  const dk=VOICE_STEPS[deviceKind()];
+  const steps=`<details class="vsteps"><summary>${dk.name}的安裝步驟</summary><ol>${dk.steps.map(x=>`<li>${x}</li>`).join('')}</ol></details>`;
+  if(esVoice)return `<div class="vnote"><div><b>目前用的是其他地區的西班牙文語音</b>（${esc(esVoice.name)}）。可以正常練習；想聽到墨西哥口音，可以加裝「西班牙文（墨西哥）」語音。</div>${steps}<div class="row">${test}</div></div>`;
+  return `<div class="vnote warn"><div><b>這台裝置找不到西班牙文語音</b>，發音可能會用中文或英文的腔調唸。按「試聽」聽聽看，不像西班牙文的話，照下面步驟加裝（免費，約 1 分鐘）。</div>${steps}<div class="row">${test}<button class="btn ghost vrecheck" type="button">我裝好了，重新檢查</button></div></div>`}
+function renderVoiceNotes(){document.querySelectorAll('[data-voice-note]').forEach(el=>{el.innerHTML=voiceNoteHTML(el.dataset.voiceNote==='compact');
+  el.querySelectorAll('.vtest').forEach(b=>b.onclick=()=>say('Hola. Quiero unos tacos al pastor, por favor.',.9));
+  el.querySelectorAll('.vrecheck').forEach(b=>b.onclick=()=>{loadVoices();if(!esVoice)toast('還是找不到。裝好後請把瀏覽器整個關掉再打開')})})}
 function say(text,rate=0.92,onend){if(!hasTTS){onend&&onend();return}
   try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='es-MX';if(esVoice)u.voice=esVoice;u.rate=rate;
   let done=false;const fin=()=>{if(!done){done=true;onend&&onend()}};u.onend=fin;u.onerror=fin;setTimeout(fin,Math.max(2500,text.length*110/rate));speechSynthesis.speak(u)}catch(e){onend&&onend()}}
 const canListen=()=>hasTTS;
+function makeReplayable(btns,textOf,rate=.85){btns.forEach((b,k)=>{b.disabled=false;b.classList.add('replay');
+  if(!b.querySelector('.spk-hint'))b.insertAdjacentHTML('beforeend','<span class="spk-hint" aria-hidden="true">'+IC.spk+'</span>');
+  b.title='再聽一次發音';
+  b.onclick=()=>{btns.forEach(x=>x.classList.remove('playing'));b.classList.add('playing');say(textOf(k),rate,()=>b.classList.remove('playing'))}})}
 
 /* ---------------- icons ---------------- */
 const IC={
@@ -429,12 +468,11 @@ let filter='all';
 function renderMenu(){const v=$('#v-menu');const list=D.filter(d=>filter==='all'||d.cat===filter);
   v.innerHTML=`<div class="view-head"><div><h2>料理圖鑑 · El menú</h2><p>${D.length} 道經典墨西哥料理。點卡片看介紹與發音拆解，點喇叭聽西班牙文。</p></div></div>
   <div class="filters">${[['all','全部'],...Object.entries(CATS)].map(([k,l])=>`<button class="fchip" data-f="${k}" aria-pressed="${filter===k}">${l}</button>`).join('')}</div>
-  ${!esVoice&&hasTTS?'<p class="note">這台裝置可能沒有安裝西班牙文語音。發音會用預設語音唸，若聽起來不像西班牙文，可以在系統設定加裝「Español (México)」語音。</p>':''}
-  ${!hasTTS?'<p class="note">這個瀏覽器不支援語音播放，請改用 Chrome、Safari 或 Edge 開啟才能聽發音。</p>':''}
+  <div data-voice-note="full"></div>
   <div class="grid">${list.map(d=>`<div class="card" role="button" tabindex="0" data-id="${d.id}"><div class="art">${art(d)}</div><div class="es">${d.es}</div><div class="zh">${d.zh}</div>${dotsHTML(mast(d.id))}<button class="iconbtn play" data-say="${d.id}" aria-label="播放 ${d.es}">${IC.spk}</button></div>`).join('')}</div>`;
   v.querySelectorAll('.fchip').forEach(b=>b.onclick=()=>{filter=b.dataset.f;renderMenu()});
   v.querySelectorAll('.card').forEach(c=>{c.onclick=e=>{if(e.target.closest('[data-say]'))return;openDish(c.dataset.id)};c.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openDish(c.dataset.id)}}});
-  v.querySelectorAll('[data-say]').forEach(b=>b.onclick=e=>{e.stopPropagation();say(byId[b.dataset.say].es)})}
+  v.querySelectorAll('[data-say]').forEach(b=>b.onclick=e=>{e.stopPropagation();say(byId[b.dataset.say].es)});renderVoiceNotes()}
 function openDish(id){const d=byId[id],dlg=$('#dlg');
   dlg.innerHTML=`<div class="dlg-art">${art(d)}<button class="iconbtn dlg-close" aria-label="關閉">${IC.x}</button></div><div class="dlg-body">
   <div><div class="label">${CATS[d.cat]} · ${d.region}</div><h2 class="es" style="font-size:1.7rem;color:var(--rosa);margin-top:4px">${d.es}</h2><div style="font-weight:800;font-size:1.1rem">${d.zh}</div></div>
@@ -451,7 +489,7 @@ function openDish(id){const d=byId[id],dlg=$('#dlg');
 let P=null;
 function buildQueue(n=8){return D.slice().map(d=>({d,k:mast(d.id)+Math.random()*1.6})).sort((a,b)=>a.k-b.k).slice(0,n).map(x=>x.d)}
 function renderPracticeHome(){const q=buildQueue();const v=$('#v-practica');
-  v.innerHTML=`<div class="view-head"><div><h2>發音練習 · Pronunciación</h2><p>每回合 8 道菜，優先練你還不熟的。答對熟練度 +1，答錯 −1，滿 4 格就算記住了。</p></div></div>
+  v.innerHTML=`<div class="view-head"><div><h2>發音練習 · Pronunciación</h2><p>每回合 8 道菜，優先練你還不熟的。答對熟練度 +1，答錯 −1，滿 4 格就算記住了。</p></div></div><div data-voice-note="compact"></div>
   <div class="panel prac-start"><div style="display:grid;gap:14px;align-content:start"><div class="label">這回合會練到</div><div class="queue">${q.map(d=>`<span class="qpill">${d.es}</span>`).join('')}</div>
   <div class="row"><button class="btn" id="startP">開始練習</button><span class="muted" style="font-size:.9rem">每題答對 +5 披索</span></div></div>
   <div class="modes"><div class="label">四種題型，依熟練度出題</div>
@@ -459,7 +497,7 @@ function renderPracticeHome(){const q=buildQueue();const v=$('#v-practica');
   <div class="mode"><span class="n">2</span><div><b>看中文選西文</b><br><span class="muted">看中文名和插圖，選正確的西班牙文</span></div></div>
   <div class="mode"><span class="n">3</span><div><b>跟讀練習</b><br><span class="muted">聽完照著音節大聲唸三次，再自我評分</span></div></div>
   <div class="mode"><span class="n">4</span><div><b>拼字挑戰</b><br><span class="muted">熟練後聽音拼出完整西文（重音符號可省略）</span></div></div></div></div>`;
-  $('#startP').onclick=()=>{P={q:q.map(d=>({d,type:pickType(d)})),i:0,correct:0,changes:{}};renderPQ()}}
+  renderVoiceNotes();$('#startP').onclick=()=>{P={q:q.map(d=>({d,type:pickType(d)})),i:0,correct:0,changes:{}};renderPQ()}}
 function pickType(d){const m=mast(d.id);if(m<=1)return pick(['zh2es','listen','shadow']);if(m<=3)return pick(['listen','zh2es','shadow','spell']);return pick(['spell','listen','shadow'])}
 function bump(id,delta){const before=mast(id);S.m[id]=Math.max(0,Math.min(5,before+delta));P.changes[id]=(P.changes[id]||0)+delta;save()}
 function renderPQ(){const v=$('#v-practica');if(P.i>=P.q.length)return renderPSummary();
@@ -468,9 +506,9 @@ function renderPQ(){const v=$('#v-practica');if(P.i>=P.q.length)return renderPSu
   let body='';
   if(type2==='listen'){const opts=shuffle([d,...shuffle(D.filter(x=>x.id!==d.id)).slice(0,3)]);
     body=`<div class="qcard"><div class="prompt">聽聽看，這是哪一道？</div><div class="row"><button class="btn" id="play1">${IC.spk}再聽一次</button><button class="btn ghost" id="play2">${IC.slow}慢速</button></div>
-    <div class="opts">${opts.map(o=>`<button class="opt" data-ok="${o.id===d.id}">${o.zh}<small class="es-ans" hidden>${o.es}</small></button>`).join('')}</div><div class="feedback" id="fb"></div></div>`}
+    <div class="opts">${opts.map(o=>`<button class="opt" data-ok="${o.id===d.id}" data-es="${o.es}">${o.zh}<small class="es-ans" hidden>${o.es}</small></button>`).join('')}</div><div class="feedback" id="fb"></div></div>`}
   else if(type2==='zh2es'){const opts=shuffle([d,...shuffle(D.filter(x=>x.id!==d.id&&x.cat===d.cat).concat(shuffle(D.filter(x=>x.id!==d.id&&x.cat!==d.cat)))).slice(0,3)]);
-    body=`<div class="qcard"><div class="art">${art(d)}</div><div class="prompt">「${d.zh}」的西班牙文是？</div><div class="opts">${opts.map(o=>`<button class="opt" data-ok="${o.id===d.id}"><span class="es" style="font-size:.95rem">${o.es}</span></button>`).join('')}</div><div class="feedback" id="fb"></div></div>`}
+    body=`<div class="qcard"><div class="art">${art(d)}</div><div class="prompt">「${d.zh}」的西班牙文是？</div><div class="opts">${opts.map(o=>`<button class="opt" data-ok="${o.id===d.id}" data-es="${o.es}"><span class="es" style="font-size:.95rem">${o.es}</span></button>`).join('')}</div><div class="feedback" id="fb"></div></div>`}
   else if(type2==='shadow'){body=`<div class="qcard"><div class="art">${art(d)}</div><div><h3 class="es" style="font-size:1.6rem;color:var(--rosa)">${d.es}</h3><div style="font-weight:700">${d.zh}</div></div>
     <div class="syl" style="justify-content:center">${sylHTML(d)}</div><div class="row" style="justify-content:center"><button class="btn" id="play1">${IC.spk}聽一次</button><button class="btn ghost" id="play2">${IC.slow}慢速</button></div>
     <div class="tipbox" style="text-align:left">${d.tip}</div><div class="muted" style="font-size:.9rem">跟著唸三次，重音的音節要拉長、加重。唸完誠實評分：</div>
@@ -481,8 +519,10 @@ function renderPQ(){const v=$('#v-practica');if(P.i>=P.q.length)return renderPSu
   $('#quitP').onclick=()=>{P.q=P.q.slice(0,P.i);renderPSummary()};
   const p1=$('#play1'),p2=$('#play2');if(p1)p1.onclick=()=>say(d.es,.9);if(p2)p2.onclick=()=>say(d.es,.55);
   if(type2==='listen')setTimeout(()=>say(d.es,.9),250);
-  v.querySelectorAll('.opt').forEach(b=>b.onclick=()=>{const ok=b.dataset.ok==='true';v.querySelectorAll('.opt').forEach(o=>{o.disabled=true;if(o.dataset.ok==='true')o.classList.add('ok');const s=o.querySelector('.es-ans');if(s)s.hidden=false});
-    if(!ok)b.classList.add('bad');answered(ok,d)});
+  const optBtns=[...v.querySelectorAll('.opt')];
+  optBtns.forEach(b=>b.onclick=()=>{const ok=b.dataset.ok==='true';optBtns.forEach(o=>{if(o.dataset.ok==='true')o.classList.add('ok');const s=o.querySelector('.es-ans');if(s)s.hidden=false});
+    if(!ok)b.classList.add('bad');makeReplayable(optBtns,k=>optBtns[k].dataset.es);answered(ok,d);
+    $('#fb').insertAdjacentHTML('afterend','<div class="replay-tip">點任何一個選項，都可以再聽它的發音</div>')});
   v.querySelectorAll('[data-rate]').forEach(b=>b.onclick=()=>{const r=+b.dataset.rate;if(r>0){P.correct++;addPesos(5)}bump(d.id,r);next()});
   const f=$('#spellF');if(f){$('#spellIn').focus();f.onsubmit=e=>{e.preventDefault();const val=$('#spellIn').value;if(!val.trim())return;const ok=norm(val)===norm(d.es);$('#spellIn').disabled=true;f.querySelector('button').disabled=true;answered(ok,d,val)}}}
 function answered(ok,d,typed){const fb=$('#fb');
@@ -605,8 +645,8 @@ function startTimer(sec,onTimeout){stopTimer();const bar=$('#tbar');if(!bar)retu
   const tick=now=>{const p=1-(now-t0)/(sec*1000);if(!document.body.contains(bar))return;bar.style.width=Math.max(0,p*100)+'%';bar.classList.toggle('low',p<.3);
     if(p<=0){timerRAF=null;onTimeout();return}timerRAF=requestAnimationFrame(tick)};timerRAF=requestAnimationFrame(tick)}
 function stopTimer(){if(timerRAF)cancelAnimationFrame(timerRAF);timerRAF=null}
-function choose(st,i){stopTimer();const ctrl=$('#ctrl');const btns=ctrl.querySelectorAll('.opt');if(!btns.length||btns[0].disabled)return;
-  btns.forEach((b,k)=>{b.disabled=true;if(st.opts[k].ok)b.classList.add('ok')});
+function choose(st,i){stopTimer();const ctrl=$('#ctrl');const box=ctrl.querySelector('.opts');if(!box||box.dataset.done)return;box.dataset.done='1';const btns=[...box.querySelectorAll('.opt')];
+  btns.forEach((b,k)=>{if(st.opts[k].ok)b.classList.add('ok')});makeReplayable(btns,k=>st.opts[k].es);box.insertAdjacentHTML('afterend','<div class="replay-tip" style="margin-top:8px">點任何一個選項，都可以再聽它的發音</div>');
   const right=st.opts.find(o=>o.ok);const ok=i>=0&&st.opts[i].ok;
   if(ok){R.combo++;const gain=10+5*Math.min(R.combo-1,4);R.earned+=gain;$('#earned').textContent='+'+R.earned;
     $('#combo').textContent=R.combo>=2?'¡Combo ×'+R.combo+'!':'';}
@@ -632,7 +672,7 @@ function priceStep(){const t=total();const words='Son '+numEs(t)+' pesos.';
   addMsg('w',words,'',{hide:canListen(),always:!canListen()});addEvent('仔細聽：總共多少錢？');
   const ctrl=$('#ctrl');ctrl.innerHTML=`<div class="row" style="margin-bottom:10px"><button class="btn ghost" id="replay">${IC.spk}再聽一次</button></div><div class="opts">${opts.map(o=>`<button class="opt" data-v="${o}" style="font-variant-numeric:tabular-nums;font-size:1.15rem">$${o}</button>`).join('')}</div>`;
   $('#replay').onclick=()=>say(words,.8);
-  const st={opts:opts.map(o=>({es:'Aquí tiene, $'+o+'.',zh:'這是 '+o+' 披索。',ok:o===t}))};
+  const st={opts:opts.map(o=>({es:'Aquí tiene, '+o+' pesos.',zh:'這是 '+o+' 披索。',ok:o===t}))};
   ctrl.querySelectorAll('.opt').forEach((b,k)=>b.onclick=()=>{revealPrice();choose(st,k)});
   say(words,.9,()=>startTimer(R.loc.time+6,()=>{revealPrice();choose(st,-1)}))}
 function revealPrice(){document.querySelectorAll('.bubble .t.hidden-sub').forEach(e=>e.classList.remove('hidden-sub'));const bs=document.querySelectorAll('.bubble');const last=[...bs].reverse().find(b=>b.dataset.sub);if(last&&!last.querySelector('.z')){last.querySelector('.t').insertAdjacentHTML('afterend','<div class="z">總共 '+total()+' 披索（'+numEs(total())+'）</div>')}}
